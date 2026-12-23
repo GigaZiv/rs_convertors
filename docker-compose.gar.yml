@@ -1,0 +1,26 @@
+services:
+  gar-loader:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: rs-gar-loader:latest
+    profiles: ["gar"]
+    restart: "no"
+    env_file:
+      - .env
+    # При необходимости укажите UID:GID владельца папок на хосте
+    # user: "1000:1000"
+    volumes:
+      # На Ubuntu замените пути справа/слева под ваши каталоги;
+      # для локальной проверки на Windows можно указать, например, F:/Fias:/data/archives:ro
+      - /srv/gar/archives:/data/archives:ro
+      - /srv/gar/tmp:/data/tmp
+      # Либо ./logs:/app/logs, если хотите складывать логи рядом с проектом
+      - /srv/gar/logs:/app/logs
+    # Если PostgreSQL крутится в соседнем Docker-контейнере, а не на отдельном хосте:
+    # networks:
+    #   - rs_network
+
+# networks:
+#   rs_network:
+#     external: true

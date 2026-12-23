@@ -1,0 +1,7 @@
+# Сборка
+docker compose -f docker-compose.gar.yml build gar-loader
+docker compose -f docker-compose.gar.yml run --rm gar-loader --help
+docker compose -f docker-compose.gar.yml run --rm gar-loader --deltas-dir /data/archives/deltas
+
+
+0 3 * * * flock -n /var/lock/gar_loader.lock docker compose -f /opt/project/docker-compose.gar.yml run --rm -T gar-loader --deltas-dir /data/archives/deltas >> /srv/gar/logs/cron_gar.log 2>&1
