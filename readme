@@ -5,3 +5,61 @@ docker compose -f docker-compose.gar.yml run --rm gar-loader --deltas-dir /data/
 
 
 0 3 * * * flock -n /var/lock/gar_loader.lock docker compose -f /opt/project/docker-compose.gar.yml run --rm -T gar-loader --deltas-dir /data/archives/deltas >> /srv/gar/logs/cron_gar.log 2>&1
+
+
+-- Вкладка «Основное» (с переиспользованием rs.get_address_by_guid, обеими иерархиями, проверками и датой дельты)
+SELECT rs.get_address_details('{"object_guid": "98636ff0-e10d-4773-b956-85b12b2502c9", "section": "base"}'::jsonb);
+
+-- Вкладка «Параметры» (включая закрытые значения; для актуальных передайте "only_actual": true)
+SELECT rs.get_address_details('{"object_id": 65107829, "section": "params", "only_actual": false}'::jsonb);
+
+-- Вкладка «Состав» для дома или улицы (с фильтром и учётом архивных)
+SELECT rs.get_address_details('{"object_id": 65107829, "section": "children", "include_inactive": true, "filter": "1", "limit": 50, "offset": 0}'::jsonb);
+
+-- Вкладка «История» (цепочка версий prev_id/next_id + change_history и документы-основания)
+SELECT rs.get_address_details('{"object_guid": "98636ff0-e10d-4773-b956-85b12b2502c9", "section": "history"}'::jsonb);
+
+-- Все секции сразу (удобно для проверки в pgAdmin)
+SELECT rs.get_address_details('{"object_guid": "98636ff0-e10d-4773-b956-85b12b2502c9", "section": "all"}'::jsonb);
+
+
+-------------
+
+# Предпросмотр дельт новее последней загруженной версии из nsi_gar_import_log
+python download_gar_deltas.py --deltas-dir "F:\Fias\deltas" --since 2026.12.15 --dry-run
+
+# Скачивание (формат --since принимает и 2026.12.15, и 2026-12-15, и 15.12.2026)
+python download_gar_deltas.py --deltas-dir "F:\Fias\deltas" --since 2026.12.15
+
+# Последующие запуски подхватят последнюю дату из .gar_download_state.json и локальных ZIP
+python download_gar_deltas.py --deltas-dir "F:\Fias\deltas"
+
+# После скачивания накатить в БД вашей текущей командой
+python main.py --deltas-dir "F:\Fias\deltas"
+
+----
+#!/usr/bin/env bash
+set -euo pipefail
+
+LAST_VER="$(psql -h 10.8.8.93 -U rsadmin -d rs_gis_app_db -Atc \
+  "SELECT version FROM rs.nsi_gar_import_log WHERE status = 'success' ORDER BY finished_at DESC NULLS LAST, id DESC LIMIT 1;")"
+
+ARGS=(--deltas-dir /srv/gar/archives/deltas)
+if [[ -n "$LAST_VER" ]]; then
+  ARGS+=(--since "$LAST_VER")
+fi
+
+python3 /srv/gar/download_gar_deltas.py "${ARGS[@]}"
+docker compose -f /opt/rs_convertors/docker-compose.gar.yml run --rm -T gar-loader \
+  --deltas-dir /data/archives/deltas
+  -----------
+  И строка в crontab -e (например, дважды в неделю или раз в сутки в 03:00 с flock):
+  0 3 * * * flock -n /var/lock/gar_update.lock /srv/gar/update_gar.sh >> /srv/gar/logs/update_gar.log 2>&1
+  --------
+  Если на Ubuntu возникнет ошибка проверки цепочки TLS на fias.nalog.ru (например, если задействованы сертификаты НУЦ Минцифры), передайте путь к корневому PEM-файлу через --ca-cert.
+--------
+# Перенести обработанные дельты в подпапку archive (подпапка безопасно игнорируется при следующем прогоне)
+python main.py --deltas-dir "F:\Fias\deltas" --archive-zip-dir "F:\Fias\deltas\archive"
+
+# Либо сразу удалять обработанные ZIP
+python main.py --deltas-dir "F:\Fias\deltas" --delete-zip

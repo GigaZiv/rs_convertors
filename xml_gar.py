@@ -928,6 +928,36 @@ def extract_fias_contents(zip_file_path: Path, version: Optional[str] = None) ->
 
     return version
 
+def handle_processed_zip(
+    zip_path: Path,
+    delete_zip: bool = False,
+    archive_zip_dir: Optional[str] = None,
+) -> None:
+    """Удаляет или переносит исходный ZIP-архив после успешной загрузки в БД."""
+    if not zip_path.exists():
+        return
+
+    try:
+        if archive_zip_dir:
+            dest_dir = Path(archive_zip_dir)
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            dest_path = dest_dir / zip_path.name
+
+            # Защита от перезаписи/удаления самого себя
+            if zip_path.resolve() == dest_path.resolve():
+                return
+            # На Windows shutil.move не перезаписывает существующий файл
+            if dest_path.exists():
+                dest_path.unlink()
+
+            shutil.move(str(zip_path), str(dest_path))
+            logger.info(f"Архив перемещён: {zip_path} -> {dest_path}")
+        elif delete_zip:
+            zip_path.unlink()
+            logger.info(f"Архив удалён: {zip_path}")
+    except OSError as e:
+        logger.warning(f"Не удалось удалить/переместить архив {zip_path}: {e}")
+
 
 def cleanup_extracted_dir(version: str) -> None:
     """Безопасно удаляет папку BASE_FIAS_PATH / version с распакованными XML."""
@@ -1082,6 +1112,8 @@ async def load_gar_archive(
     refresh_view: bool = True,
     force: bool = False,
     cleanup: bool = True,
+    delete_zip: bool = False,
+    archive_zip_dir: Optional[str] = None,
     pool: Optional[asyncpg.Pool] = None,
 ) -> bool:
     """
@@ -1252,6 +1284,15 @@ async def load_gar_archive(
         if cleanup:
             await asyncio.to_thread(cleanup_extracted_dir, version)
 
+        # 9. Удаляем или переносим исходный ZIP (только при явном флаге)
+        if delete_zip or archive_zip_dir:
+            await asyncio.to_thread(
+                handle_processed_zip,
+                zip_path,
+                delete_zip,
+                archive_zip_dir
+            )
+
         return True
 
     except (BadZipFile, Exception) as e:
@@ -1301,6 +1342,8 @@ async def load_gar_deltas_dir(
     force: bool = False,
     cleanup: bool = True,
     skip_older_than_latest: bool = True,
+    delete_zip: bool = False,
+    archive_zip_dir: Optional[str] = None,
 ) -> List[str]:
     """
     Пакетная загрузка ZIP-архивов дельт из указанной папки строго по возрастанию даты
@@ -1376,6 +1419,13 @@ async def load_gar_deltas_dir(
         for version_date, version, zip_path in archives:
             if not force and version in success_versions:
                 logger.info(f"Пропуск {zip_path.name}: версия {version} уже загружена.")
+                if delete_zip or archive_zip_dir:
+                    await asyncio.to_thread(
+                        handle_processed_zip,
+                        zip_path,
+                        delete_zip,
+                        archive_zip_dir
+                    )
                 continue
 
             if (not force and skip_older_than_latest and max_loaded_date and
@@ -1406,6 +1456,8 @@ async def load_gar_deltas_dir(
                 refresh_view=False,
                 force=force,
                 cleanup=cleanup,
+                delete_zip=delete_zip,
+                archive_zip_dir=archive_zip_dir,
                 pool=pool,
             )
             if applied:

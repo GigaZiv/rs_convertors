@@ -27,7 +27,20 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--no-refresh', action='store_true', help='Не пересобирать витрину address_search_data')
     parser.add_argument('--keep-xml', action='store_true', help='Не удалять распакованные XML после успеха')
     parser.add_argument('--allow-older', action='store_true', help='Для --deltas-dir: не пропускать старые версии')
+
+    zip_action = parser.add_mutually_exclusive_group()
+    zip_action.add_argument(
+        '--delete-zip',
+        action='store_true',
+        help='Удалять исходный ZIP-архив после успешной загрузки',
+    )
+    zip_action.add_argument(
+        '--archive-zip-dir',
+        metavar='DIR',
+        help='Переносить успешно загруженный ZIP-архив в указанную папку',
+    )
     return parser
+
 
 def main() -> int:
     args = build_parser().parse_args()
@@ -41,6 +54,8 @@ def main() -> int:
             refresh_view=refresh_view,
             force=args.force,
             cleanup=cleanup,
+            delete_zip=args.delete_zip,
+            archive_zip_dir=args.archive_zip_dir,
         ))
     elif args.delta:
         asyncio.run(load_gar_archive(
@@ -49,6 +64,8 @@ def main() -> int:
             refresh_view=refresh_view,
             force=args.force,
             cleanup=cleanup,
+            delete_zip=args.delete_zip,
+            archive_zip_dir=args.archive_zip_dir,
         ))
     elif args.deltas_dir:
         asyncio.run(load_gar_deltas_dir(
@@ -57,8 +74,11 @@ def main() -> int:
             force=args.force,
             cleanup=cleanup,
             skip_older_than_latest=not args.allow_older,
+            delete_zip=args.delete_zip,
+            archive_zip_dir=args.archive_zip_dir,
         ))
     return 0
+
 
 if __name__ == '__main__':
     raise SystemExit(main())
